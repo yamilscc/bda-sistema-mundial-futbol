@@ -25,7 +25,7 @@ Base de datos en **SQL Server (T-SQL)** para gestionar la operación de los part
 
 - Microsoft SQL Server 16.x
 - SQL Server Management Studio (SSMS).
-- Python 3 (para generar los archivos de las APIs y del scraping; ver [Asignación de publicidad](#asignación-de-publicidad)).
+- Python 3 con `requests` y `beautifulsoup4` (`pip install requests beautifulsoup4`), para generar los archivos de las APIs y del scraping; ver [Asignación de publicidad](#asignación-de-publicidad). Hace falta conexión a internet.
 - Para la Entrega 9: Java 21 (aplicación de ABM) y Power BI Desktop (tablero). Ver [Entrega 9](#entrega-9).
 
 ---
@@ -60,6 +60,17 @@ Base de datos en **SQL Server (T-SQL)** para gestionar la operación de los part
 
 ## Cómo ejecutar (corrida desde cero)
 
+**Antes de empezar (Windows):**
+
+- **Carpeta del repositorio.** SQL Server lee los archivos de datos (`BULK INSERT` y `OPENROWSET`) con la cuenta de su servicio, no con el usuario de Windows. Si el repositorio está dentro de `C:\Users\...` o de OneDrive, la carga suele fallar con "acceso denegado". Conviene clonarlo en una carpeta como `C:\bda\bda-sistema-mundial-futbol`, o darle permiso de lectura a la cuenta del servicio. El nombre de la cuenta se ve en *Servicios* (`services.msc`), en la columna *Iniciar sesión como*; para la instancia `SQLEXPRESS` suele ser `NT Service\MSSQL$SQLEXPRESS`:
+
+  ```powershell
+  icacls "C:\bda\bda-sistema-mundial-futbol" /grant "NT Service\MSSQL`$SQLEXPRESS:(OI)(CI)RX" /T
+  ```
+
+- **Rutas con espacios.** Si la ruta tiene espacios, el valor de cada `:setvar` va entre comillas: `:setvar RUTA "C:\Mis proyectos\bda\scripts\creacion"`.
+- **Python.** Si `python` no responde o abre la Microsoft Store, usar el lanzador `py` (por ejemplo, `py scripts\importacion\scraping\scraping_dossier.py`).
+
 1. Abrir SSMS y activar el **modo SQLCMD** (menú *Consulta → Modo SQLCMD*).
 2. Abrir `scripts/creacion/00_Reset_Total.sql` y editar la línea `:setvar RUTA "..."` con la ruta de la carpeta `scripts\creacion` de la copia local del repositorio (sin barra final).
 3. Ejecutarlo. El script elimina la base `MundialFutbol` si existe, la recrea, crea los schemas y ejecuta en orden los scripts `01` a `34`. Si alguno falla, se corta en ese punto. Al final muestra un resumen de tablas, SP, funciones y vistas por schema.
@@ -70,8 +81,10 @@ Base de datos en **SQL Server (T-SQL)** para gestionar la operación de los part
    python scripts/importacion/scraping/scraping_dossier.py
    ```
 
+   Si una fuente falla, el script lo informa con un mensaje claro y conserva el archivo anterior. El caso más probable es el dossier, cuando su base Firestore responde *429* por cuota agotada (es un límite del servicio externo). Conviene generar los archivos con anticipación. El plan B está en [Campañas del dossier](#campañas-del-dossier-scraping).
+
 5. Cargar los datos con el lanzador `scripts/importacion/sql/00_Cargar_Seeds.sql` (modo SQLCMD, editando `:setvar RUTA_IMP` con la carpeta `scripts\importacion`, la que contiene `sql`, `datos` y `resultados`), que ejecuta en este orden y se corta ante el primer error: `04_Seed_Nucleo_Publicidad.sql` (también deja la regla de cupos de convocatoria), `05_Importar_Nucleo_Publicidad.sql` (lee de `resultados/` el PBI, las cotizaciones y el fixture, y de `datos/` la pauta), `06_Seed_Designaciones_Publicidad.sql`, `01_Importar_Convocatoria_XML.sql`, `03_Seed_Jugadores_Eventos.sql`, `02_Importar_Eventos_CSV.sql`, `07_Cierre_Resultados_Partidos.sql` y `08_Importar_Campanias_Dossier.sql` (campañas del dossier por scraping, ver [Campañas del dossier](#campañas-del-dossier-scraping)). El orden importa: el 01 va antes que el 03 porque el 03 completa solo los dorsales que el XML dejó libres, y el 04 va primero porque el 01 necesita la regla de cupos. Es idempotente: se puede ejecutar de nuevo. Si se prefiere correrlos a mano, el orden es el mismo; los que leen archivos traen comentada su propia línea `:setvar RUTA_IMP` con la carpeta `scripts\importacion`, que hay que descomentar y editar.
-6. Ejecutar `scripts/testing/00_Ejecutar_Tests.sql` (también en modo SQLCMD, editando su `:setvar RUTA` con la carpeta `scripts\testing`), que corre todos los tests en orden y al final controla que no queden datos de prueba.
+6. Ejecutar `scripts/testing/00_Ejecutar_Tests.sql` (también en modo SQLCMD, editando su `:setvar RUTA` con la carpeta `scripts\testing`), que corre todos los tests en orden y al final controla que no queden datos de prueba. Al empezar avisa que la base ya tiene datos: es normal si se cargaron los seeds. Buscar "FALL" en *Mensajes*: debe aparecer solo el caso 2.A de `02_Test_Tablas_Jugadores.sql`, que es el efecto esperado del cifrado (ver [Reportes, seguridad y respaldo](#reportes-seguridad-y-respaldo)), además de la línea final que indica buscarlo. Si en *Mensajes* las tildes se ven mal (por ejemplo "FALLÃ“"), SSMS está leyendo los scripts con otra codificación: buscar "FALL" (sin la tilde) encuentra los casos igual.
 
 Todos los scripts verifican la existencia de los objetos antes de crearlos o borrarlos, por lo que se pueden volver a ejecutar sin errores.
 
@@ -253,6 +266,13 @@ Segundo dataset obtenido por scraping (además del fixture): las campañas de pu
 | Límites de uso | Sin API key. Se hace **1 solo pedido** (hoy son 75 campañas, cabe en una página); solo se pide otra página si la respuesta trae `nextPageToken`. Se envía un `User-Agent` identificatorio del grupo. Solo biblioteca estándar de Python 3 |
 | Datos que se guardan | `Anunciante;Marca;Titulo;Agencia;Productora;Periodo;Categorias` (UTF-8, separador `;`, categorías separadas por `\|`). El campo `creditos` del dossier tiene nombres de personas: **no se lee ni se guarda** |
 | Cómo generar el CSV | `python scripts/importacion/scraping/scraping_dossier.py` (crea o pisa `scripts/importacion/resultados/campanas_dossier.csv`). El CSV no está en el repositorio: hay que generarlo en cada copia, con conexión |
+
+
+**Si el dossier no responde.** La página guarda sus datos en un proyecto gratuito de Firebase de un tercero. Cuando ese proyecto agota su cuota diaria de lecturas, la API responde *429 "Quota exceeded"*. Pasó el 29/11/2026, sin que influyeran nuestros pedidos (cada corrida lee 75 documentos). La cuota se suele reiniciar una vez por día. Para la defensa:
+
+1. Generar `campanas_dossier.csv` con anticipación: queda en `resultados/` y la importación lo usa aunque la fuente no responda ese día.
+2. Si en vivo el script informa el 429, el CSV anterior se conserva y se puede importar igual con `sql/08_Importar_Campanias_Dossier.sql`.
+3. Para mostrar un scraping en vivo, el fixture de Wikipedia (`fuentes_externas.py fixture`, o su tarjeta en la pantalla `/scraping` de la app) no depende de esa cuota.
 
 **Importación.** `08_Importar_Campanias_Dossier.sql` (modo SQLCMD, editar `RUTA_IMP`) carga el CSV con `BULK INSERT` estático en `publicidad.StagingCampania` (a través de `publicidad.vw_CargaStagingCampania`) y ejecuta `publicidad.SP_IMPORTAR_CAMPANIAS_CSV @nombreArchivo, @filasProcesadas OUTPUT, @filasConError OUTPUT, @codigoISO3Pais = 'ARG', @crearPiezas = 1`. Va después de 06 y 07 para no cambiar la pauta ya asignada en los partidos del seed. Con el snapshot actual crea 63 anunciantes, 75 campañas y 75 piezas; ejecutado después del seed 04 (9 anunciantes, 9 campañas y 12 piezas) la base queda con 72 anunciantes, 84 campañas y 87 piezas.
 

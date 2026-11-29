@@ -266,6 +266,8 @@ Luego, en SSMS con modo SQLCMD, abrir `sql/08_Importar_Campanias_Dossier.sql`, *
 
 Se puede ejecutar de nuevo para mostrar la idempotencia (no hay duplicados).
 
+**Si el dossier no responde.** La base Firestore de la página es un proyecto gratuito de un tercero. Si agotó su cuota diaria, la API responde *429 "Quota exceeded"*, como ocurrió el 29/11/2026. El script lo informa sin traceback, termina con código 2 y conserva el CSV anterior, que se puede importar igual. Por eso conviene generar el CSV antes de la defensa. Para mostrar un scraping en vivo, la alternativa es el fixture de Wikipedia: `python fuentes_externas.py fixture`.
+
 El scraping también se puede mostrar desde la aplicación web de la Entrega 9 (pantalla `/scraping`, ver `doc/entrega9/README.md`). Ahí se ve en vivo lo que va haciendo el script y, al terminar, el CSV generado en una tabla. La importación se hace después igual, con `sql/08_Importar_Campanias_Dossier.sql`.
 
 ---
