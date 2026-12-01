@@ -65,7 +65,8 @@ GO
 -- =========================================================================
 -- 3. SCHEMAS
 -- CREATE SCHEMA tiene que ir solo en su batch, por eso se ejecuta con EXEC con texto fijo
--- (único uso de SQL dinámico del proyecto, estrictamente necesario). Para agregar un schema
+-- (SQL dinámico estrictamente necesario; el otro caso del proyecto es la master key, en
+-- nucleo.SP_CONFIGURAR_CIFRADO de 31_Seguridad_Cifrado.sql). Para agregar un schema
 -- nuevo, sumar un bloque igual.
 -- =========================================================================
 IF SCHEMA_ID('nucleo') IS NULL            -- países, sedes, partidos, árbitros

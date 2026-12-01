@@ -122,6 +122,8 @@ Muestra en vivo la obtención de los datos externos de la Entrega 6, para la dem
 
 La pantalla no necesita conexión a la base: funciona aunque no estén configuradas `DB_USER` y `DB_PASSWORD`.
 
+**Si una fuente falla** (sin internet, o el dossier con *429* por cuota agotada del servicio externo), la consola muestra el motivo y *El script terminó con código 2*. La tabla sigue mostrando el último archivo generado, con su fecha. Para mostrar un scraping en vivo, la tarjeta del fixture (Wikipedia) no depende de esa cuota.
+
 **Seguridad.** La aplicación solo ejecuta los cuatro scripts y argumentos fijos de la tabla: el usuario elige la fuente, nunca el comando. Corre una ejecución a la vez, con un tiempo máximo de 180 segundos (`mundial.scraping.timeout-segundos`).
 
 **Configuración** (variables de entorno opcionales):

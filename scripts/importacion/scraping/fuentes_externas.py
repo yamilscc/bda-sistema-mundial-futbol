@@ -12,7 +12,7 @@ Dependencias: solo para 'fixture' en vivo: pip install requests beautifulsoup4
 --offline (solo fixture): no scrapea; usa las capacidades y coordenadas incluidas en este script.
 Ninguna de las fuentes requiere API key.
 """
-import argparse, csv, json, re, sys, urllib.request
+import argparse, csv, json, re, sys, urllib.error, urllib.request
 from pathlib import Path
 
 DESTINO = Path(__file__).resolve().parent.parent / "resultados"  # scripts/importacion/resultados
@@ -56,6 +56,20 @@ PARTIDOS = [
 def avance(mensaje):
     # flush: la pantalla de scraping de la app (entrega 9) muestra cada linea apenas se imprime.
     print(mensaje, flush=True)
+
+
+def explicar_error(e):
+    """Mensaje claro (sin traceback) para los errores de red o de la fuente externa."""
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code == 429:
+            return ("la fuente respondio 429 (cuota agotada o demasiados pedidos). Es un limite del servicio "
+                    "externo, no de este script: reintentar mas tarde.")
+        return f"la fuente respondio HTTP {e.code} ({e.reason})."
+    if isinstance(e, urllib.error.URLError):
+        return f"no se pudo conectar ({e.reason}). Revisar la conexion a internet."
+    if isinstance(e, TimeoutError):
+        return "la fuente no respondio a tiempo (30 segundos)."
+    return f"la respuesta no es valida ({type(e).__name__}: {e})."
 
 
 def descargar(url):
@@ -134,6 +148,16 @@ if __name__ == "__main__":
     ap.add_argument("fuente", choices=["pbi", "cotizaciones", "fixture", "todo"])
     ap.add_argument("--offline", action="store_true")
     a = ap.parse_args()
-    if a.fuente in ("pbi", "todo"): pbi()
-    if a.fuente in ("cotizaciones", "todo"): cotizaciones()
-    if a.fuente in ("fixture", "todo"): fixture(a.offline)
+    tareas = [("pbi", pbi), ("cotizaciones", cotizaciones), ("fixture", lambda: fixture(a.offline))]
+    fallas = []
+    for nombre, tarea in tareas:
+        if a.fuente not in (nombre, "todo"):
+            continue
+        try:
+            tarea()
+        except (urllib.error.URLError, TimeoutError, ValueError) as e:  # HTTPError es un URLError
+            print(f"ERROR en {nombre}: {explicar_error(e)} Se conserva el archivo anterior (si existe).",
+                  file=sys.stderr, flush=True)
+            fallas.append(nombre)
+    if fallas:
+        sys.exit(2)
